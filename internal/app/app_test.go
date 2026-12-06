@@ -135,3 +135,43 @@ func TestPollClearsFailureAfterSuccessfulParse(t *testing.T) {
 		t.Error("failure state remains after successful RSS parse")
 	}
 }
+
+func TestPollSendsUserAgentForRSSAndWebhookRequests(t *testing.T) {
+	const wantUserAgent = "Mozilla/5.0 (compatible; feed-subscriber; +https://github.com/honahuku/feed-subscriber)"
+
+	var rssUserAgent string
+	rssServer := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		rssUserAgent = request.Header.Get("User-Agent")
+		writer.Header().Set("Content-Type", "application/rss+xml")
+		_, _ = writer.Write([]byte(`<?xml version="1.0"?><rss version="2.0"><channel><title>test</title><link>https://example.com</link><description>test</description><item><guid>item-2</guid><title>New</title><link>https://example.com/2</link></item><item><guid>item-1</guid><title>Old</title><link>https://example.com/1</link></item></channel></rss>`))
+	}))
+	defer rssServer.Close()
+
+	var webhookUserAgent string
+	webhookServer := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		webhookUserAgent = request.Header.Get("User-Agent")
+		writer.WriteHeader(http.StatusNoContent)
+	}))
+	defer webhookServer.Close()
+
+	feed := FeedConfig{
+		Name:       "test",
+		Interval:   time.Minute,
+		URLs:       []string{rssServer.URL},
+		StateURLs:  []string{"https://example.com/feed.xml"},
+		WebhookURL: webhookServer.URL,
+	}
+	state := State{
+		"test\nhttps://example.com/feed.xml": "item-1",
+	}
+	application := New(Config{}, state, filepath.Join(t.TempDir(), "state.json"))
+	if err := application.poll(context.Background(), feed); err != nil {
+		t.Fatalf("poll() error = %v, want nil", err)
+	}
+	if rssUserAgent != wantUserAgent {
+		t.Errorf("RSS User-Agent = %q, want %q", rssUserAgent, wantUserAgent)
+	}
+	if webhookUserAgent != wantUserAgent {
+		t.Errorf("webhook User-Agent = %q, want %q", webhookUserAgent, wantUserAgent)
+	}
+}
