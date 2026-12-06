@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"sync"
@@ -12,6 +13,8 @@ import (
 
 	"github.com/mmcdole/gofeed"
 )
+
+const userAgent = "Mozilla/5.0 (compatible; feed-subscriber; +https://github.com/honahuku/feed-subscriber)"
 
 type Application struct {
 	config       Config
@@ -76,7 +79,7 @@ func (application *Application) poll(ctx context.Context, feed FeedConfig) error
 		if failure, ok := application.getFailure(stateURL); ok && time.Now().Before(failure.NextRetryAt) {
 			continue
 		}
-		request, err := http.NewRequestWithContext(ctx, http.MethodGet, feedURL, nil)
+		request, err := newHTTPRequest(ctx, http.MethodGet, feedURL, nil)
 		if err != nil {
 			if saveErr := application.recordFailure(feed, urlIndex, "invalid RSS request"); saveErr != nil {
 				return saveErr
@@ -262,7 +265,7 @@ func (application *Application) sendWebhook(ctx context.Context, webhookURL, con
 	if err != nil {
 		return err
 	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodPost, webhookURL, bytes.NewReader(body))
+	request, err := newHTTPRequest(ctx, http.MethodPost, webhookURL, bytes.NewReader(body))
 	if err != nil {
 		return err
 	}
@@ -282,4 +285,13 @@ func (application *Application) sendWebhook(ctx context.Context, webhookURL, con
 
 func formatMessage(_ FeedConfig, item Item) string {
 	return item.Link
+}
+
+func newHTTPRequest(ctx context.Context, method, targetURL string, body io.Reader) (*http.Request, error) {
+	request, err := http.NewRequestWithContext(ctx, method, targetURL, body)
+	if err != nil {
+		return nil, err
+	}
+	request.Header.Set("User-Agent", userAgent)
+	return request, nil
 }
