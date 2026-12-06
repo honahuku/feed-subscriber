@@ -52,3 +52,34 @@ sudo systemctl enable --now feed-subscriber.service
 ```
 
 サービスは動的ユーザーで動作し、systemdの資格情報機能を通じて設定と秘密情報を読み込みます。サービスプロセスにはrepoへのアクセス権を与えず、状態は`/var/lib/feed-subscriber/`に保存します。`main`をcheckoutしたrepoでmergeが完了すると、`post-merge` hookがこのunitの登録を確認し、バイナリを再ビルドして配置した後にサービスを再起動します。自動反映を有効にするには、repoのルートで一度`lefthook install`を実行してください。hook導入前のmergeにはhookがないため、自動反映の対象になりません。
+
+### 定期的な自動pullと反映
+
+`origin/main`の変更を15分おき（最大1分のランダム遅延、起動・復帰時のキャッチアップあり）に自動で取り込んで反映する場合は、repo内のauto-pull用unitとtimerをsystemdへリンクします。
+
+```sh
+repo_dir="$(git rev-parse --show-toplevel)"
+sudo systemctl link "$repo_dir/systemd/feed-subscriber-auto-pull.service"
+sudo systemctl link "$repo_dir/systemd/feed-subscriber-auto-pull.timer"
+sudo systemctl edit feed-subscriber-auto-pull.service
+```
+
+`systemctl edit`で実行ユーザー・repoの絶対パス・`go`や`lefthook`を含む`PATH`を指定します。空の`ExecStart=`でunit本体の既定コマンドを消してから、repo内の`scripts/sync-main.sh`を指定します。
+
+```ini
+[Service]
+User=<repo所有ユーザー>
+WorkingDirectory=/path/to/feed-subscriber
+Environment=PATH=/home/<user>/.local/share/mise/shims:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+ExecStart=
+ExecStart=/path/to/feed-subscriber/scripts/sync-main.sh
+```
+
+drop-inを設定した後、unitを再読み込みしてtimerを有効化します。
+
+```sh
+sudo systemctl daemon-reload
+sudo systemctl enable --now feed-subscriber-auto-pull.timer
+```
+
+`scripts/sync-main.sh`は、`main`ブランチで追跡中ファイルに未コミット変更や進行中のGit操作がないときだけ`origin/main`を`--ff-only`で取り込みます。更新があれば`scripts/redeploy-after-merge.sh`（`post-merge` hook導入時はhook経由、未導入時は直接実行）でバイナリ再配置、`systemctl daemon-reload`、サービス再起動まで行います。ローカルの`main`が分岐している場合は上書きせずエラー終了します。

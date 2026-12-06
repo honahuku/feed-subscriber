@@ -1,0 +1,10 @@
+[Unit]
+Description=Periodically pull main branch and apply feed-subscriber updates
+
+[Timer]
+OnCalendar=*:0/15
+RandomizedDelaySec=1m
+Persistent=true
+
+[Install]
+WantedBy=timers.target

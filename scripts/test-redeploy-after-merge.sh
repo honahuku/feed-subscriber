@@ -46,6 +46,9 @@ EOF
 cat >"$fake_bin/sudo" <<'EOF'
 #!/bin/bash
 printf '%s\n' "$*" >>"$CALL_LOG"
+if [[ "${TEST_FAIL_RESTART:-}" == "yes" && "$*" == *"systemctl restart "* ]]; then
+  exit 1
+fi
 EOF
 
 chmod +x "$fake_bin/git" "$fake_bin/readlink" "$fake_bin/go" "$fake_bin/sudo"
@@ -58,6 +61,8 @@ run_hook() {
     TEST_REPO="$repo_dir" \
     REAL_GIT="$real_git" \
     CALL_LOG="$call_log" \
+    FEED_SUBSCRIBER_REDEPLOY_MARKER="${3:-}" \
+    TEST_FAIL_RESTART="${4:-}" \
     PATH="$fake_bin:$PATH" \
     "$hook_script"
 }
@@ -74,7 +79,23 @@ if [[ -s "$call_log" ]]; then
   exit 1
 fi
 
-run_hook main yes
+marker="$test_dir/marker"
+run_hook main yes "$marker"
 grep -Fq 'install -Dm755 ' "$call_log"
+grep -Fq 'systemctl daemon-reload' "$call_log"
 grep -Fq 'systemctl restart feed-subscriber.service' "$call_log"
 grep -Fq 'systemctl is-active --quiet feed-subscriber.service' "$call_log"
+if [[ "$(cat -- "$marker")" != "done" ]]; then
+  echo "expected marker state done, got: $(cat -- "$marker")" >&2
+  exit 1
+fi
+
+: >"$marker"
+if run_hook main yes "$marker" yes; then
+  echo "expected hook failure when restart fails" >&2
+  exit 1
+fi
+if [[ "$(cat -- "$marker")" != "started" ]]; then
+  echo "expected marker state started on failure, got: $(cat -- "$marker")" >&2
+  exit 1
+fi

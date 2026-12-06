@@ -1,0 +1,10 @@
+[Unit]
+Description=Pull main branch and apply feed-subscriber updates
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+TimeoutStartSec=5m
+# redeploy-after-merge.shがsudoでバイナリ配置とサービス再起動を行うためNoNewPrivilegesは付けない
+ExecStart=/srv/feed-subscriber/scripts/sync-main.sh
